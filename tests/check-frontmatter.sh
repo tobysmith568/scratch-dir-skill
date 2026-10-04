@@ -3,9 +3,8 @@
 # (https://agentskills.io/specification), mirroring the rules in the spec's own
 # reference validator (agentskills/agentskills, skills-ref/src/skills_ref/validator.py)
 # read directly, since running that tool needs Python packages (click, strictyaml)
-# this environment doesn't have. Only decodes the one escape sequence (\") our
-# description actually uses; extend the decode step below if the format ever changes
-# to use others (\n, \\, etc).
+# this environment doesn't have. Expects `description` as a single-line plain
+# (unquoted) YAML scalar, so it can't contain ": " or " #".
 #
 # Usage: check-frontmatter.sh [skill-dir]
 # skill-dir defaults to skills/scratch-dir, relative to this repo's root.
@@ -30,8 +29,7 @@ report() {
 frontmatter="$(awk 'NR == 1 && $0 == "---" { p = 1; next } p && $0 == "---" { exit } p' "$skillMd")"
 
 name="$(printf '%s\n' "$frontmatter" | sed -n 's/^name: *//p' | head -n1)"
-rawDescription="$(printf '%s\n' "$frontmatter" | sed -n 's/^description: *"\(.*\)"$/\1/p' | head -n1)"
-description="$(printf '%s' "$rawDescription" | sed 's/\\"/"/g')"
+description="$(printf '%s\n' "$frontmatter" | sed -n 's/^description: *//p' | head -n1)"
 
 if [ -z "$name" ]; then
   report "name field is missing or empty"
@@ -71,6 +69,10 @@ else
   if [ "$descriptionLength" -gt "$maxDescriptionLength" ]; then
     report "description is $descriptionLength chars, exceeds the $maxDescriptionLength limit"
   fi
+
+  case "$description" in
+    *": "* | *" #"*) report "description contains ': ' or ' #', which would break it as an unquoted YAML scalar" ;;
+  esac
 fi
 
 fields="$(printf '%s\n' "$frontmatter" | sed -n 's/^\([a-zA-Z][a-zA-Z0-9-]*\):.*/\1/p')"

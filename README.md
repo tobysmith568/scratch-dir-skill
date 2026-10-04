@@ -21,9 +21,9 @@ npx skills add -g tobysmith568/scratch-dir-skill # every repo on this machine
 - `skills/scratch-dir/scripts/scratch-hook.sh`: `status` / `install` / `uninstall` for the pre-commit hook. Run it directly if you want to manage the hook by hand:
 
   ```sh
-  sh skills/scratch-dir/scripts/scratch-hook.sh status
-  sh skills/scratch-dir/scripts/scratch-hook.sh install
-  sh skills/scratch-dir/scripts/scratch-hook.sh uninstall
+  bash skills/scratch-dir/scripts/scratch-hook.sh status
+  bash skills/scratch-dir/scripts/scratch-hook.sh install
+  bash skills/scratch-dir/scripts/scratch-hook.sh uninstall
   ```
 
 See `skills/scratch-dir/SKILL.md` for the full convention and decision tree.
