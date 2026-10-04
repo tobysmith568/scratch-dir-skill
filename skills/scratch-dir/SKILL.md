@@ -44,7 +44,7 @@ Run this check before every scratch-artifact creation: it's cheap and self-limit
 
 4. **Only on `not-installed`:** first check `.gitignore` for any rule that would match `_scratch` (e.g. `_scratch`, `/_scratch`, `_scratch/`) and warn the user if found: that would defeat the purpose (files need to stay visible/diffable, not hidden).
 
-   Then ask the user exactly these four options, using a structured-choice tool if this harness provides one (e.g. Claude Code's AskUserQuestion), otherwise plain text:
+   Then ask the user "Would you like to install a git hook in this repo that blocks committing files under `_scratch/`?" with exactly these four options, using a structured-choice tool if this harness provides one (e.g. Claude Code's AskUserQuestion), otherwise plain text:
    - **Yes**: install the hook
    - **No**: not now, ask again next time
    - **No, don't ask about this repo**
