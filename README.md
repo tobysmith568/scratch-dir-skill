@@ -5,7 +5,7 @@ A Claude Code (and other agent-harness) skill that formalizes a "scratch file" c
 ## What it does
 
 - Teaches the agent where scratch artifacts belong and what counts as one.
-- Before creating the first scratch artifact in a repo, checks whether a git hook is in place that blocks committing anything under `_scratch/`, and offers to install one if not.
+- Before creating the first scratch artifact in a repo, checks whether a git hook is in place that blocks committing anything under `_scratch/`, and offers to install one if not, or to update one left by an older version of the skill.
 - Remembers a "don't ask" preference per-repo or per-machine via plain `git config` (`scratchSkill.skipHookPrompt`, local or global). This avoids depending on the agent's own memory recalling it correctly.
 
 ## Install

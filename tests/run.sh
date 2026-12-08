@@ -99,6 +99,29 @@ tearDown() {
   rm -rf "$tmpRepo" "$tmpHome"
 }
 
+# The block as first released, appended to the end of the hook. It differs from the
+# current one, so it stands in for any out-of-date install.
+oldHookBlock() {
+  cat <<'EOF'
+# >>> scratch-dir-skill >>>
+offending=$(git diff --cached --name-status --diff-filter=AR | awk -F'\t' '{ path = ($1 ~ /^R/) ? $3 : $2 } path ~ /^_scratch\// { print path }')
+if [ -n "$offending" ]; then
+  echo "Commit blocked: staged scratch file(s) under _scratch/ (never committed by convention):"
+  echo "$offending" | sed 's/^/  /'
+  echo "Unstage with: git restore --staged <file>"
+  exit 1
+fi
+# <<< scratch-dir-skill <<<
+EOF
+}
+
+# Usage: writeHook line... ; writes an executable pre-commit hook, one arg per line.
+writeHook() {
+  mkdir -p .git/hooks
+  printf '%s\n' "$@" > .git/hooks/pre-commit
+  chmod +x .git/hooks/pre-commit
+}
+
 # --- status ---
 
 test_status_not_a_repo() {
@@ -165,6 +188,29 @@ test_status_foreign_framework_from_subdirectory() {
 test_status_not_a_repo_inside_git_dir() {
   cd .git
   assertEqual "not-a-repo" "$(hook status)"
+}
+
+test_status_outdated() {
+  writeHook '#!/bin/sh' "$(oldHookBlock)"
+  assertEqual "outdated" "$(hook status)"
+}
+
+test_status_installed_with_crlf_line_endings() {
+  hook install >/dev/null
+  awk '{ printf "%s\r\n", $0 }' .git/hooks/pre-commit > crlf
+  cat crlf > .git/hooks/pre-commit
+  assertEqual "installed" "$(hook status)"
+}
+
+test_status_skip_repo_wins_over_outdated() {
+  writeHook '#!/bin/sh' "$(oldHookBlock)"
+  git config --local scratchSkill.skipHookPrompt true
+  assertEqual "skip-repo" "$(hook status)"
+}
+
+test_status_foreign_when_end_marker_missing() {
+  writeHook '#!/bin/sh' '# >>> scratch-dir-skill >>>' 'echo mine'
+  assertEqual "foreign-hook-present" "$(hook status)"
 }
 
 # --- install ---
@@ -264,6 +310,33 @@ test_install_into_hook_with_no_trailing_newline() {
   assertEqual "installed" "$(hook status)"
 }
 
+test_install_upgrades_outdated_block() {
+  writeHook '#!/bin/sh' "$(oldHookBlock)"
+  assertEqual "upgraded:.git/hooks/pre-commit" "$(hook install)"
+  assertEqual "installed" "$(hook status)"
+  assertEqual "1" "$(grep -c '>>> scratch-dir-skill' .git/hooks/pre-commit)" "old block should be replaced"
+  assertExecutable .git/hooks/pre-commit
+}
+
+test_install_upgrade_moves_block_above_existing_content() {
+  writeHook '#!/bin/sh' 'exit 0' "$(oldHookBlock)"
+  hook install >/dev/null
+  assertContains "$(cat .git/hooks/pre-commit)" "exit 0"
+  mkdir _scratch
+  echo "content" > _scratch/note.md
+  git add _scratch/note.md
+  git commit -q -m "should be blocked" >/dev/null 2>&1
+  assertFailure "$?"
+}
+
+test_install_leaves_block_with_missing_end_marker_alone() {
+  writeHook '#!/bin/sh' '# >>> scratch-dir-skill >>>' 'echo mine'
+  local before
+  before="$(cat .git/hooks/pre-commit)"
+  assertEqual "blocked:damaged-block" "$(hook install)"
+  assertEqual "$before" "$(cat .git/hooks/pre-commit)"
+}
+
 # --- uninstall ---
 
 test_uninstall_when_not_installed() {
@@ -301,6 +374,20 @@ test_uninstall_deletes_bare_stub_entirely() {
   hook uninstall >/dev/null
   assertFileAbsent "$hooksDir/pre-commit"
   assertEqual "not-installed" "$(hook status)"
+}
+
+test_uninstall_removes_outdated_block() {
+  writeHook '#!/bin/sh' 'echo mine' "$(oldHookBlock)"
+  hook uninstall >/dev/null
+  assertEqual "$(printf '#!/bin/sh\necho mine')" "$(cat .git/hooks/pre-commit)"
+}
+
+test_uninstall_leaves_block_with_missing_end_marker_alone() {
+  writeHook '#!/bin/sh' '# >>> scratch-dir-skill >>>' 'echo mine'
+  local before
+  before="$(cat .git/hooks/pre-commit)"
+  assertEqual "blocked:damaged-block" "$(hook uninstall)"
+  assertEqual "$before" "$(cat .git/hooks/pre-commit)"
 }
 
 # --- functional: does the installed hook actually block/allow the right commits ---

@@ -3,10 +3,12 @@
 # Usage: scratch-hook.sh {status|install|uninstall}
 #
 # status output (one line): not-a-repo | skip-global | skip-repo | installed |
-#                            foreign-hook-present | not-installed
-# install output (one line): not-a-repo | already-installed:<path> |
-#                             blocked:framework-managed | installed:<path>
-# uninstall output (one line): not-a-repo | not-installed | removed:<path>
+#                            outdated | foreign-hook-present | not-installed
+# install output (one line): not-a-repo | already-installed:<path> | upgraded:<path> |
+#                             blocked:framework-managed | blocked:damaged-block |
+#                             installed:<path>
+# uninstall output (one line): not-a-repo | not-installed | blocked:damaged-block |
+#                              removed:<path>
 
 set -eu
 
@@ -47,6 +49,64 @@ hasMarker() {
   [ -f "$1" ] && grep -qF "$markerBegin" "$1" 2>/dev/null
 }
 
+# The managed block as it appears in the hook file, with any CRLF endings removed.
+installedBlock() {
+  tr -d '\r' < "$1" | awk -v b="$markerBegin" -v e="$markerEnd" '
+    $0 == b { inside = 1 }
+    inside { print }
+    $0 == e { inside = 0 }
+  '
+}
+
+# False if the end marker has been lost. Removing such a block would take the rest
+# of the file with it, so callers must leave the file alone.
+hasCompleteBlock() {
+  [ "$(installedBlock "$1" | tail -n 1)" = "$markerEnd" ]
+}
+
+hasCurrentBlock() {
+  [ "$(installedBlock "$1")" = "$(hookBlock)" ]
+}
+
+# Writes back with cat, not mv, to keep the file's mode and any symlink: the temp
+# file's 0600 mode would stop git running the hook.
+removeBlock() {
+  tmp="$(mktemp)"
+  awk -v b="$markerBegin" -v e="$markerEnd" '
+    { line = $0; sub(/\r$/, "", line) }
+    line == b { skip = 1; next }
+    line == e { skip = 0; next }
+    !skip { print }
+  ' "$1" > "$tmp"
+  cat "$tmp" > "$1"
+  rm -f "$tmp"
+}
+
+# Goes at the top (below any shebang) so that an existing hook which exits early
+# can't skip it.
+insertBlock() {
+  tmp="$(mktemp)"
+  firstLine="$(head -n 1 "$1")"
+  case "$firstLine" in
+    '#!'*)
+      {
+        printf '%s\n' "$firstLine"
+        hookBlock
+        tail -n +2 "$1"
+      } > "$tmp"
+      ;;
+    *)
+      {
+        hookBlock
+        cat "$1"
+      } > "$tmp"
+      ;;
+  esac
+  cat "$tmp" > "$1"
+  rm -f "$tmp"
+  chmod +x "$1"
+}
+
 frameworkManaged() {
   [ -f .pre-commit-config.yaml ] || [ -f lefthook.yml ] || [ -f lefthook.yaml ]
 }
@@ -69,7 +129,13 @@ cmdStatus() {
   hookFile="$(hooksDir)/pre-commit"
 
   if hasMarker "$hookFile"; then
-    echo "installed"
+    if ! hasCompleteBlock "$hookFile"; then
+      echo "foreign-hook-present"
+    elif hasCurrentBlock "$hookFile"; then
+      echo "installed"
+    else
+      echo "outdated"
+    fi
     return
   fi
 
@@ -95,7 +161,15 @@ cmdInstall() {
   hookFile="$(hooksDir)/pre-commit"
 
   if hasMarker "$hookFile"; then
-    echo "already-installed:$hookFile"
+    if ! hasCompleteBlock "$hookFile"; then
+      echo "blocked:damaged-block"
+    elif hasCurrentBlock "$hookFile"; then
+      echo "already-installed:$hookFile"
+    else
+      removeBlock "$hookFile"
+      insertBlock "$hookFile"
+      echo "upgraded:$hookFile"
+    fi
     return
   fi
 
@@ -110,28 +184,7 @@ cmdInstall() {
     printf '#!/bin/sh\n' > "$hookFile"
   fi
 
-  # Goes at the top (below any shebang) so that an existing hook which exits early
-  # can't skip it. Written back with cat to keep the file's mode and any symlink.
-  tmp="$(mktemp)"
-  firstLine="$(head -n 1 "$hookFile")"
-  case "$firstLine" in
-    '#!'*)
-      {
-        printf '%s\n' "$firstLine"
-        hookBlock
-        tail -n +2 "$hookFile"
-      } > "$tmp"
-      ;;
-    *)
-      {
-        hookBlock
-        cat "$hookFile"
-      } > "$tmp"
-      ;;
-  esac
-  cat "$tmp" > "$hookFile"
-  rm -f "$tmp"
-  chmod +x "$hookFile"
+  insertBlock "$hookFile"
   echo "installed:$hookFile"
 }
 
@@ -148,21 +201,17 @@ cmdUninstall() {
     return
   fi
 
-  tmp="$(mktemp)"
-  awk -v b="$markerBegin" -v e="$markerEnd" '
-    $0 == b { skip = 1; next }
-    $0 == e { skip = 0; next }
-    !skip { print }
-  ' "$hookFile" > "$tmp"
+  if ! hasCompleteBlock "$hookFile"; then
+    echo "blocked:damaged-block"
+    return
+  fi
 
-  remainder="$(grep -v '^#!' "$tmp" | tr -d '[:space:]')"
+  removeBlock "$hookFile"
+
+  remainder="$(grep -v '^#!' "$hookFile" | tr -d '[:space:]')"
   if [ -z "$remainder" ]; then
     rm -f "$hookFile"
-  else
-    # Not mv: the temp file's 0600 mode would stop git running the hook.
-    cat "$tmp" > "$hookFile"
   fi
-  rm -f "$tmp"
   echo "removed:$hookFile"
 }
 

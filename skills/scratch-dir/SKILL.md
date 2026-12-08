@@ -39,19 +39,24 @@ Run this check before every scratch-artifact creation: it's cheap and self-limit
    | `skip-global`          | user said "never ask again" on this machine      | proceed silently                                                      |
    | `skip-repo`            | user said "don't ask about this repo"            | proceed silently                                                      |
    | `installed`            | hook already in place                            | proceed silently                                                      |
+   | `outdated`             | hook in place, but from an older version         | go to step 4                                                          |
    | `foreign-hook-present` | an unrecognized pre-commit hook/framework exists | one heads-up line + manual snippet (below), then proceed; don't block |
    | `not-installed`        | no hook, no skip flag                            | go to step 4                                                          |
 
-4. **Only on `not-installed`:** first check `.gitignore` for any rule that would match `_scratch` (e.g. `_scratch`, `/_scratch`, `_scratch/`) and warn the user if found: that would defeat the purpose (files need to stay visible/diffable, not hidden).
+4. **Only on `not-installed` or `outdated`:** first check `.gitignore` for any rule that would match `_scratch` (e.g. `_scratch`, `/_scratch`, `_scratch/`) and warn the user if found: that would defeat the purpose (files need to stay visible/diffable, not hidden).
 
-   Then ask the user "Would you like to install a git hook in this repo that blocks committing files under `_scratch/`?" with exactly these four options, using a structured-choice tool if this harness provides one (e.g. Claude Code's AskUserQuestion), otherwise plain text:
-   - **Yes**: install the hook
+   Then ask the user the question matching the status:
+   - `not-installed`: "Would you like to install a git hook in this repo that blocks committing files under `_scratch/`?"
+   - `outdated`: "The git hook in this repo that blocks committing files under `_scratch/` is out of date. Would you like to update it? This replaces everything between its `scratch-dir-skill` markers."
+
+   Offer exactly these four options, using a structured-choice tool if this harness provides one (e.g. Claude Code's AskUserQuestion), otherwise plain text:
+   - **Yes**: install or update the hook
    - **No**: not now, ask again next time
    - **No, don't ask about this repo**
    - **No, never ask me again**
 
    Handle the answer:
-   - _Yes_ → run `<bash> <path-to-scratch-hook.sh> install`. It prints `installed:<path>` on success or `blocked:framework-managed` if a hook framework config appeared since the status check; treat that outcome the same as `foreign-hook-present` (manual snippet, proceed). Report the installed path to the user.
+   - _Yes_ → run `<bash> <path-to-scratch-hook.sh> install`. It prints `installed:<path>` or `upgraded:<path>` on success. Report that path to the user. A `blocked:<reason>` line means nothing was changed (e.g. a hook framework config appeared since the status check); treat it the same as `foreign-hook-present` (manual snippet, proceed).
    - _No_ → proceed with creating the file. No state change.
    - _No, don't ask about this repo_ → run `git config --local scratchSkill.skipHookPrompt true`.
    - _No, never ask me again_ → run `git config --global scratchSkill.skipHookPrompt true`.
