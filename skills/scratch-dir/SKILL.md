@@ -63,10 +63,10 @@ Run this check before every scratch-artifact creation: it's cheap and self-limit
 Tell the user their existing hook setup wasn't touched, and offer this to add by hand to their pre-commit hook (or equivalent step in their hook framework config):
 
 ```sh
-offending=$(git diff --cached --name-status --diff-filter=AR | awk -F'\t' '{ path = ($1 ~ /^R/) ? $3 : $2 } path ~ /^_scratch\// { print path }')
+offending=$(git -c core.quotePath=false diff --cached --name-only --no-renames --diff-filter=A -- _scratch/)
 if [ -n "$offending" ]; then
   echo "Commit blocked: staged scratch file(s) under _scratch/ (never committed by convention):"
-  echo "$offending" | sed 's/^/  /'
+  printf '%s\n' "$offending" | sed 's/^/  /'
   echo "Unstage with: git restore --staged <file>"
   exit 1
 fi

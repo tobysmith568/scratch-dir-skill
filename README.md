@@ -35,7 +35,7 @@ tests/run.sh        # run everything
 tests/run.sh rename # run only tests matching a name filter
 ```
 
-Each test runs in a throwaway repo with `HOME`/`GIT_CONFIG_GLOBAL`/`GIT_CONFIG_SYSTEM` redirected to a temp dir, so nothing touches this machine's real git config. No dependencies beyond `bash` and `git` (2.32+, for the config env vars). The same script runs in CI (`.github/workflows/test.yml`) on Linux, macOS, and Windows. Windows in particular exercises the POSIX-`sh` portability assumption `scratch-hook.sh` relies on.
+Each test runs in a throwaway repo with `HOME`/`GIT_CONFIG_GLOBAL`/`GIT_CONFIG_SYSTEM` redirected to a temp dir, so nothing touches this machine's real git config. No dependencies beyond `bash` and `git` (2.32+, for the config env vars). The same script runs in CI (`.github/workflows/integration.yml`) on Linux, macOS, and Windows. Windows in particular exercises the POSIX-`sh` portability assumption `scratch-hook.sh` relies on.
 
 A full `tests/run.sh` run (no name filter) also runs `tests/check-frontmatter.sh`, which checks `SKILL.md`'s frontmatter against the [Agent Skills spec](https://agentskills.io/specification): `name`/`description` length limits, `name` character rules, that the skill's directory name matches its `name` field, and that no unexpected frontmatter fields are present. It can also be run standalone, or against another skill directory: `sh tests/check-frontmatter.sh [skill-dir]`.
 
