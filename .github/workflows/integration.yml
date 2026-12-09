@@ -19,6 +19,13 @@ jobs:
       - name: shellcheck scratch-hook.sh against the sh dialect
         run: shellcheck -s sh skills/scratch-dir/scripts/scratch-hook.sh
 
+      - name: shellcheck the generated git hooks
+        run: |
+          repo="$(mktemp -d)"
+          git init -q "$repo"
+          (cd "$repo" && sh "$GITHUB_WORKSPACE/skills/scratch-dir/scripts/scratch-hook.sh" install)
+          shellcheck "$repo/.git/hooks/pre-commit" "$repo/.git/hooks/prepare-commit-msg"
+
       - name: Check SKILL.md frontmatter against the Agent Skills spec
         run: sh tests/check-frontmatter.sh
 

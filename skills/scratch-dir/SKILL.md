@@ -1,6 +1,6 @@
 ---
 name: scratch-dir
-description: Use before creating any file that supports the current task but isn't itself a deliverable and isn't meant to be committed, such as a plan, a design doc, an investigation write-up, notes, a findings report, or a throwaway example/demo/prototype (an HTML mockup, a one-off script, sample output) that the user will open, view, or iterate on. Covers where such a file should live and first-time setup of a git hook that keeps it from being committed by accident. Triggers on requests like "make a plan for X", "investigate Y and report back", "write up your findings", "knock up a quick demo of Z", even when no scratch/temp language is used. Use judgment on borderline cases; this isn't a fixed list of file types. Not for purely internal intermediate files the user will never see; those belong in the harness's own scratchpad/temp directory instead.
+description: Use before creating any file that supports the current task but isn't itself a deliverable and isn't meant to be committed, such as a plan, a design doc, an investigation write-up, notes, a findings report, or a throwaway example/demo/prototype (an HTML mockup, a one-off script, sample output) that the user will open, view, or iterate on. Covers where such a file should live and first-time setup of git hooks that keep it from being committed by accident. Triggers on requests like "make a plan for X", "investigate Y and report back", "write up your findings", "knock up a quick demo of Z", even when no scratch/temp language is used. Use judgment on borderline cases; this isn't a fixed list of file types. Not for purely internal intermediate files the user will never see; those belong in the harness's own scratchpad/temp directory instead.
 compatibility: Requires git and bash (Git Bash on Windows)
 ---
 
@@ -16,7 +16,7 @@ Not scratch: source code changes, user-facing docs (README, CHANGELOG, API docs)
 
 `./_scratch/` at the repo root. A scratch artifact can be a single file or a small directory of related files (e.g. `_scratch/hero-fonts-demo/index.html` plus its assets). Prefer descriptive kebab-case names (`feature-x-plan.md`, `investigate-slow-query.md`).
 
-Never add `_scratch/` to `.gitignore`: the user stages these files deliberately to read diffs on later edits via `git diff --cached`. Staging is expected and fine; only _committing_ is meant to be blocked.
+Never add `_scratch/` to `.gitignore`: the user stages these files deliberately to read diffs on later edits via `git diff --cached`. Staging is expected and fine; new scratch files are only meant to stay out of commits.
 
 ## Before creating the first scratch artifact in a repo this session
 
@@ -38,20 +38,25 @@ Run this check before every scratch-artifact creation: it's cheap and self-limit
    | `not-a-repo`           | not inside a git work tree                       | proceed silently, nothing to protect                                  |
    | `skip-global`          | user said "never ask again" on this machine      | proceed silently                                                      |
    | `skip-repo`            | user said "don't ask about this repo"            | proceed silently                                                      |
-   | `installed`            | hook already in place                            | proceed silently                                                      |
-   | `foreign-hook-present` | an unrecognized pre-commit hook/framework exists | one heads-up line + manual snippet (below), then proceed; don't block |
+   | `installed`            | hooks already in place                           | proceed silently                                                      |
+   | `outdated`             | hooks in place, but old or incomplete            | go to step 4                                                          |
+   | `foreign-hook-present` | an unrecognized or unchangeable hook setup       | one heads-up line + manual snippet (below), then proceed; don't block |
    | `not-installed`        | no hook, no skip flag                            | go to step 4                                                          |
 
-4. **Only on `not-installed`:** first check `.gitignore` for any rule that would match `_scratch` (e.g. `_scratch`, `/_scratch`, `_scratch/`) and warn the user if found: that would defeat the purpose (files need to stay visible/diffable, not hidden).
+4. **Only on `not-installed` or `outdated`:** first check `.gitignore` for any rule that would match `_scratch` (e.g. `_scratch`, `/_scratch`, `_scratch/`) and warn the user if found: that would defeat the purpose (files need to stay visible/diffable, not hidden).
 
-   Then ask the user "Would you like to install a git hook in this repo that blocks committing files under `_scratch/`?" with exactly these four options, using a structured-choice tool if this harness provides one (e.g. Claude Code's AskUserQuestion), otherwise plain text:
-   - **Yes**: install the hook
+   Then ask the user the question matching the status:
+   - `not-installed`: "Would you like to install git hooks in this repo that leave new files under `_scratch/` out of your commits?"
+   - `outdated`: "The `_scratch/` git hook in this repo is out of date. The new version no longer blocks commits: it leaves new scratch files out of them and keeps them staged. Update it? This replaces everything between the `scratch-dir-skill` markers and adds a `prepare-commit-msg` hook."
+
+   Offer exactly these four options, using a structured-choice tool if this harness provides one (e.g. Claude Code's AskUserQuestion), otherwise plain text:
+   - **Yes**: install or update the hooks
    - **No**: not now, ask again next time
    - **No, don't ask about this repo**
    - **No, never ask me again**
 
    Handle the answer:
-   - _Yes_ → run `<bash> <path-to-scratch-hook.sh> install`. It prints `installed:<path>` on success or `blocked:framework-managed` if a hook framework config appeared since the status check; treat that outcome the same as `foreign-hook-present` (manual snippet, proceed). Report the installed path to the user.
+   - _Yes_ → run `<bash> <path-to-scratch-hook.sh> install`. It prints `installed:<path>` or `upgraded:<path>` on success. Report that path to the user. A `blocked:<reason>` line means nothing was changed (e.g. a hook framework config appeared since the status check); treat it the same as `foreign-hook-present` (manual snippet, proceed).
    - _No_ → proceed with creating the file. No state change.
    - _No, don't ask about this repo_ → run `git config --local scratchSkill.skipHookPrompt true`.
    - _No, never ask me again_ → run `git config --global scratchSkill.skipHookPrompt true`.
@@ -60,13 +65,13 @@ Run this check before every scratch-artifact creation: it's cheap and self-limit
 
 ## Manual snippet (for `foreign-hook-present` or a failed install)
 
-Tell the user their existing hook setup wasn't touched, and offer this to add by hand to their pre-commit hook (or equivalent step in their hook framework config):
+Tell the user their existing hook setup wasn't touched, and offer this to add by hand to their pre-commit hook (or equivalent step in their hook framework config). Unlike the installed hooks, which leave new scratch files out of the commit, this blocks the commit:
 
 ```sh
-offending=$(git diff --cached --name-status --diff-filter=AR | awk -F'\t' '{ path = ($1 ~ /^R/) ? $3 : $2 } path ~ /^_scratch\// { print path }')
+offending=$(git -c core.quotePath=false diff --cached --name-only --no-renames --diff-filter=A -- _scratch/)
 if [ -n "$offending" ]; then
   echo "Commit blocked: staged scratch file(s) under _scratch/ (never committed by convention):"
-  echo "$offending" | sed 's/^/  /'
+  printf '%s\n' "$offending" | sed 's/^/  /'
   echo "Unstage with: git restore --staged <file>"
   exit 1
 fi
