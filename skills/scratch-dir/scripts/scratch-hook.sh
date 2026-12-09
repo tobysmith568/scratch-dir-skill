@@ -66,6 +66,12 @@ scratchDirWithout() {
   '
 }
 
+# Tells one commit's hooks from another's: the git process running them, plus the author
+# date for Git Bash, which reports that process as 1 every time.
+scratchDirCommitId() {
+  printf '%s %s' "$PPID" "${GIT_AUTHOR_DATE:-}"
+}
+
 # Paths under _scratch/ that a merge, cherry-pick, rebase or revert brings with it.
 scratchDirOtherSide() {
   {
@@ -173,7 +179,7 @@ scratchDirPreCommit() {
     scratchDirLeftover=$(scratchDirWithout "$(scratchDirStaged "$scratchDirUser")" "$(sed 1d "$scratchDirRecord")")
   fi
   {
-    printf '%s %s\n' "$scratchDirHead" "$PPID"
+    printf '%s %s\n' "$scratchDirHead" "$(scratchDirCommitId)"
     printf '%s\n' "$scratchDirUserAdded" | scratchDirIndexInfo new
     printf '%s\n' "$scratchDirIntent" | LC_ALL=C awk '$0 != "" { print "N\t" $0 }'
     printf '%s\n' "$scratchDirLeftover" | LC_ALL=C awk '$0 != ""'
@@ -228,12 +234,12 @@ scratchDirPrepareCommitMsg() {
   # This hook also runs during rebases and merges. A record made for another commit is
   # left for the next pre-commit to deal with.
   scratchDirHeader=$(sed -n 1p "$scratchDirRecord")
-  [ "${scratchDirHeader% *}" = "$(git rev-parse -q --verify HEAD || echo none)" ] || return 0
+  [ "${scratchDirHeader%% *}" = "$(git rev-parse -q --verify HEAD || echo none)" ] || return 0
 
-  # With the same parent git process, pre-commit ran for this commit and left nothing
-  # new under _scratch/ staged, so a later step of that hook staged anything there now.
+  # If the record is this commit's own, pre-commit ran for it and left nothing new under
+  # _scratch/ staged, so a later step of that hook staged anything there now.
   scratchDirStray=
-  if [ "${scratchDirHeader#* }" = "$PPID" ]; then
+  if [ "${scratchDirHeader#* }" = "$(scratchDirCommitId)" ]; then
     scratchDirStray=$(scratchDirLeavable) || return 1
   fi
   scratchDirUnstage "$scratchDirStray" || return 1

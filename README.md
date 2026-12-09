@@ -36,7 +36,7 @@ There are two hooks: `pre-commit` unstages the files, and `prepare-commit-msg` s
 - If your hook replaces the `EXIT` trap or `exec`s a command that fails, or git stops between the two hooks (as `git commit -F` with a missing file does), scratch files stay unstaged until the next commit stages them again.
 - If that next commit is a `git commit -a` and you then unstage one of those files, the commit after stages it again.
 - A `git add -N` file whose name contains a quote, backslash or control character ends up untracked after `git commit -a`.
-- Git Bash may give hooks a parent process ID of `1` (not verified). If so, a `--no-verify` commit following an interrupted one could be refused once on Windows.
+- Git Bash gives hooks a parent process ID of `1`, so on Windows commits are told apart by author date alone. A `--no-verify` commit following an interrupted one is refused once if both have the same author date (made in the same second, or both amending the same commit), and the earlier staging of the scratch files is put back.
 - Husky 9 and other hook frameworks aren't installed into. They get a manual snippet that blocks the commit instead.
 
 ## Install

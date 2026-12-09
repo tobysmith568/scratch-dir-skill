@@ -220,8 +220,10 @@ assertNoLeftovers() {
 
 # Installs the hooks and leaves _scratch/left.md unstaged with a record of it, as when
 # git stops between the two hooks.
+# Usage: makeLeftoverRecord [command-to-run-after-install]
 makeLeftoverRecord() {
   hook install >/dev/null
+  "${1:-true}"
   scratch left.md "left over"
   git add _scratch/left.md
   stageNormalFile
@@ -1038,12 +1040,34 @@ test_leftover_not_applied_during_rebase() {
   assertFileExists .git/scratch-dir-staged
 }
 
-test_no_verify_with_leftover_record_and_file_added_again() {
-  makeLeftoverRecord
+# Git Bash gives every hook a parent process ID of 1.
+hideParentProcess() {
+  local name
+  for name in pre-commit prepare-commit-msg; do
+    sed 's/\$PPID/1/g' ".git/hooks/$name" > "$tmpHome/patched"
+    cat "$tmpHome/patched" > ".git/hooks/$name"
+  done
+}
+
+# Usage: assertNoVerifyAfterLeftover [command-to-run-after-install]
+assertNoVerifyAfterLeftover() {
+  makeLeftoverRecord "$@"
+  scratch left.md "newer"
   git add _scratch/left.md
-  git commit -q --no-verify -m "forced" >/dev/null 2>&1
+  # Where the parent process is hidden, only the author date tells this commit from the
+  # interrupted one, and both can otherwise fall within the same second.
+  GIT_AUTHOR_DATE="2001-01-01T00:00:00 +0000" git commit -q --no-verify -m "forced" >/dev/null 2>&1
   assertSuccess "$?"
   assertEqual "$(printf '_scratch/left.md\nnormal.md')" "$(committedFiles)"
+  assertEqual "newer" "$(git show HEAD:_scratch/left.md)"
+}
+
+test_no_verify_with_leftover_record_and_file_added_again() {
+  assertNoVerifyAfterLeftover
+}
+
+test_no_verify_with_leftover_record_when_parent_process_is_hidden() {
+  assertNoVerifyAfterLeftover hideParentProcess
 }
 
 # --- a broken install ---
